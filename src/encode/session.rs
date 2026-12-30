@@ -69,6 +69,10 @@ pub(super) struct QsvSession {
     /// is in `ext_param_array`, so it lives as long as the session.
     #[allow(dead_code)]
     pub(super) vp9_ext: Option<Box<super::ffi::MfxExtVp9Param>>,
+    /// `mfxExtHEVCParam` for an HEVC picture padded to the encoder's least
+    /// size; in `ext_param_array` likewise.
+    #[allow(dead_code)]
+    pub(super) hevc_ext: Option<Box<super::ffi::MfxExtHevcParam>>,
     /// Vector of pointers backing `mfxVideoParam.ExtParam[]`.  Length
     /// varies (2 for 8-bit: tile + `signal_info`; 3 for 10-bit:
     /// plus `coding_option3`).  Kept boxed so the address handed to oneVPL
