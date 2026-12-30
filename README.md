@@ -13,6 +13,11 @@ at run time (`libvpl.so.2`, `libvpl.dll`): there is no SDK to install, and it
 builds on Linux, Windows and macOS. On Linux it needs Intel's VA-API driver to
 run.
 
+The smallest pictures an Arc A310 encodes, measured: AV1 and VP9 128×96, H.265
+128×128, H.264 64×64 or less. A smaller H.265 picture is padded to 128 and the
+bitstream carries the crop, so any size works. AV1 and VP9 have no crop that a
+decoder applies, so a smaller picture is refused.
+
 What a card's circuits refuse is not handled here. `rivet-codec` tries the next
 way, and rivet's codecs on the card's general cores are not part of this crate.
 
