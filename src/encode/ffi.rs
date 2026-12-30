@@ -203,6 +203,57 @@ const _: () = assert!(std::mem::offset_of!(MfxExtVp9Param, write_ivf_headers) ==
 const _: () = assert!(std::mem::offset_of!(MfxExtVp9Param, q_index_delta_luma_dc) == 26);
 const _: () = assert!(std::mem::offset_of!(MfxExtVp9Param, num_tile_rows) == 32);
 const _: () = assert!(std::mem::offset_of!(MfxExtVp9Param, num_tile_columns) == 34);
+
+/// `MFX_EXTBUFF_HEVC_PARAM`: `MFX_MAKEFOURCC('2','6','5','P')`.
+pub(super) const MFX_EXTBUFF_HEVC_PARAM: u32 = u32::from_le_bytes(*b"265P");
+
+/// `mfxExtHEVCParam` (vendor/intel/mfxstructures.h), 4-byte packed there:
+///
+/// ```c
+///   mfxExtBuffer Header;
+///   mfxU16 PicWidthInLumaSamples; mfxU16 PicHeightInLumaSamples;
+///   mfxU64 GeneralConstraintFlags;
+///   mfxU16 SampleAdaptiveOffset; mfxU16 LCUSize;
+///   mfxU16 reserved[116];
+/// ```
+///
+/// Attached only where a picture is padded to the encoder's least size: the
+/// runtime otherwise takes the coded size from `CropW` / `CropH`, whatever
+/// `Width` and `Height` say, and refuses it.
+#[repr(C)]
+pub(super) struct MfxExtHevcParam {
+    pub(super) header: MfxExtBuffer,
+    pub(super) pic_width_in_luma_samples: u16,
+    pub(super) pic_height_in_luma_samples: u16,
+    /// A `mfxU64` at an offset of 12: two halves, so that it stays there.
+    pub(super) general_constraint_flags: [u32; 2],
+    pub(super) sample_adaptive_offset: u16,
+    pub(super) lcu_size: u16,
+    pub(super) reserved: [u16; 116],
+}
+
+impl MfxExtHevcParam {
+    /// The coded size, every other field the runtime's default.
+    pub(super) fn coded(width: u16, height: u16) -> Self {
+        Self {
+            header: MfxExtBuffer {
+                buffer_id: MFX_EXTBUFF_HEVC_PARAM,
+                buffer_sz: std::mem::size_of::<Self>() as u32,
+            },
+            pic_width_in_luma_samples: width,
+            pic_height_in_luma_samples: height,
+            general_constraint_flags: [0; 2],
+            sample_adaptive_offset: 0,
+            lcu_size: 0,
+            reserved: [0; 116],
+        }
+    }
+}
+
+const _: () = assert!(std::mem::size_of::<MfxExtHevcParam>() == 256);
+const _: () = assert!(std::mem::offset_of!(MfxExtHevcParam, pic_width_in_luma_samples) == 8);
+const _: () = assert!(std::mem::offset_of!(MfxExtHevcParam, general_constraint_flags) == 12);
+const _: () = assert!(std::mem::offset_of!(MfxExtHevcParam, lcu_size) == 22);
 const _: () = assert!(
     MFX_EXTBUFF_VP9_PARAM
         == (b'9' as u32) | (b'P' as u32) << 8 | (b'A' as u32) << 16 | (b'R' as u32) << 24

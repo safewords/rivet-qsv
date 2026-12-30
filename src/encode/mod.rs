@@ -400,6 +400,20 @@ impl QsvEncoder {
                 matrix_coefficients: u16::from(cm.matrix_coefficients),
             });
 
+            // The coded size may be larger than the picture; the crop, which the
+            // bitstream carries, is the picture.
+            let (coded_width, coded_height) = coded_size(config.codec, config.width, config.height);
+            // An HEVC picture padded past whole blocks says so in a buffer of its
+            // own; the crop alone would set the coded size.
+            let mut hevc_ext: Option<Box<MfxExtHevcParam>> = ((coded_width, coded_height)
+                != (align_up(config.width, 16), align_up(config.height, 16)))
+                .then(|| {
+                    Box::new(MfxExtHevcParam::coded(
+                        coded_width as u16,
+                        coded_height as u16,
+                    ))
+                });
+
             // Build the ExtParam[] vector. Tile + signal info always;
             // coding_option3 only when 10-bit. Keeping the slot order
             // deterministic (tile, signal_info, [co3]) means tests can
@@ -411,7 +425,7 @@ impl QsvEncoder {
             // stays alive in `QsvSession`. The Vec<> backing the
             // ExtParam[] is also stashed on `QsvSession` so the array
             // address handed to oneVPL stays valid until session drop.
-            let mut ext_param_array: Vec<*mut MfxExtBuffer> = Vec::with_capacity(3);
+            let mut ext_param_array: Vec<*mut MfxExtBuffer> = Vec::with_capacity(4);
             // VP9 takes one ext buffer, `mfxExtVP9Param`, for raw frames out
             // (no IVF header). Neither the video-signal nor the coding-option-3
             // buffer is attached: Intel documents them for the H.26x / AV1
@@ -437,6 +451,9 @@ impl QsvEncoder {
                 ext_param_array.push((&raw mut *signal_info_ext).cast::<MfxExtBuffer>());
                 if let Some(ref mut co3) = coding_option3_ext {
                     ext_param_array.push((&raw mut **co3).cast::<MfxExtBuffer>());
+                }
+                if let Some(ref mut hevc) = hevc_ext {
+                    ext_param_array.push((&raw mut **hevc).cast::<MfxExtBuffer>());
                 }
             }
             let num_ext_param = ext_param_array.len() as u16;
@@ -515,9 +532,6 @@ impl QsvEncoder {
             // the dispatched (input_fourcc, bit_depth_luma, bit_depth_chroma,
             // shift) tuple. NV12: (8,8,0). P010: (10,10,1) — Shift=1 is
             // mandatory or oneVPL rejects with INVALID_VIDEO_PARAM.
-            // The coded size may be larger than the picture; the crop, which the
-            // bitstream carries, is the picture.
-            let (coded_width, coded_height) = coded_size(config.codec, config.width, config.height);
             let frame_info = MfxFrameInfo {
                 reserved: [0; 4],
                 channel_id: 0,
@@ -936,6 +950,7 @@ impl QsvEncoder {
                 coding_option3_ext,
                 signal_info_ext,
                 vp9_ext,
+                hevc_ext,
                 ext_param_array,
                 surfaces,
                 inflight: VecDeque::with_capacity(POOL_SIZE),
