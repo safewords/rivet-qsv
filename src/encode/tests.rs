@@ -8,7 +8,7 @@ use super::ffi::*; // pub(super) ffi constants + structs
 use super::surface::*;
 use super::*; // pub items from mod.rs // RING_SIZE
 // align_up is a private fn in mod.rs; child modules must import it explicitly.
-use super::align_up;
+use super::{align_up, coded_size};
 use crate::ffi::{MfxExtBuffer, MfxFrameInfo};
 use backend::tuning::{self, QsvRateControl, QualityTarget, SpeedTier};
 use frame::{ColorMetadata, PixelFormat, TransferFn};
@@ -324,6 +324,18 @@ fn test_qsv_zeroed_video_param_is_all_zero() {
 
 /// A quick cover-test for `align_up`: rounds up to the nearest
 /// multiple of a power-of-2.
+/// HEVC is padded to the encoder's least size; the rest only to whole blocks.
+#[test]
+fn a_small_hevc_picture_is_coded_at_the_least_size() {
+    use frame::VideoCodec::{Av1, H264, H265, Vp9};
+    assert_eq!(coded_size(H265, 160, 96), (160, 128));
+    assert_eq!(coded_size(H265, 90, 160), (128, 160));
+    assert_eq!(coded_size(H265, 1920, 1080), (1920, 1088));
+    for codec in [Av1, H264, Vp9] {
+        assert_eq!(coded_size(codec, 160, 90), (160, 96));
+    }
+}
+
 #[test]
 fn test_qsv_align_up_power_of_two() {
     assert_eq!(align_up(1u32, 16u32), 16);

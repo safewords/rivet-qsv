@@ -515,6 +515,9 @@ impl QsvEncoder {
             // the dispatched (input_fourcc, bit_depth_luma, bit_depth_chroma,
             // shift) tuple. NV12: (8,8,0). P010: (10,10,1) — Shift=1 is
             // mandatory or oneVPL rejects with INVALID_VIDEO_PARAM.
+            // The coded size may be larger than the picture; the crop, which the
+            // bitstream carries, is the picture.
+            let (coded_width, coded_height) = coded_size(config.codec, config.width, config.height);
             let frame_info = MfxFrameInfo {
                 reserved: [0; 4],
                 channel_id: 0,
@@ -523,8 +526,8 @@ impl QsvEncoder {
                 shift,
                 frame_id: [0; 4],
                 fourcc: input_fourcc,
-                width: align_up(config.width as u16, 16),
-                height: align_up(config.height as u16, 16),
+                width: coded_width as u16,
+                height: coded_height as u16,
                 crop_x: 0,
                 crop_y: 0,
                 crop_w: config.width as u16,
@@ -798,13 +801,13 @@ impl QsvEncoder {
             //
             // Squad-22: P010 surfaces double per-sample byte width.
             // `bytes_per_sample` is 1 for NV12, 2 for P010. `pitch` is
-            // expressed in **bytes** (Y row width = width × bytes_per_sample,
+            // expressed in **bytes** (Y row width = coded width × bytes_per_sample,
             // aligned to 64 bytes for Arc DMA). The total payload still
             // works out as `pitch_bytes × h_aligned × 3 / 2` because
             // 4:2:0 chroma = half height with the same pitch.
             let bytes_per_sample: u32 = if shift == 1 { 2 } else { 1 };
-            let pitch = align_up(config.width * bytes_per_sample, 64u32); // bytes
-            let h_aligned = align_up(config.height, 16u32);
+            let pitch = align_up(coded_width * bytes_per_sample, 64u32); // bytes
+            let h_aligned = coded_height;
             let surface_bytes = (pitch as usize * h_aligned as usize * 3) / 2;
 
             // Allocate every slot's backing buffer up-front so the surface
@@ -1817,6 +1820,20 @@ fn vp9_packet(hidden: &mut Vec<bytes::Bytes>, pkt: EncodedPacket) -> Option<Enco
         pts: pkt.pts,
         is_keyframe,
     })
+}
+
+/// The size a picture is coded at: whole 16×16 blocks, and for HEVC at least
+/// the 128×128 the fixed-function encoder starts at. (An Arc A310 refuses a
+/// 160×96 HEVC session with `MFX_ERR_INVALID_VIDEO_PARAM`; it takes that size
+/// in AV1 and VP9.) What is added is black, and cropped away by the decoder.
+fn coded_size(codec: frame::VideoCodec, width: u32, height: u32) -> (u32, u32) {
+    let least = if codec == frame::VideoCodec::H265 {
+        128
+    } else {
+        16
+    };
+    let coded = |v: u32| align_up(v, 16).max(least);
+    (coded(width), coded(height))
 }
 
 /// Align `v` up to the next multiple of `a`. `a` must be a power of 2.
